@@ -340,7 +340,7 @@ test('send(file)', async function (t) {
     })
 
     await t.test('where "If-Match" is set', async function (t) {
-      t.plan(4)
+      t.plan(7)
 
       await t.test('should respond with 200 when "*"', async function (t) {
         const app = http.createServer(async function (req, res) {
@@ -400,6 +400,66 @@ test('send(file)', async function (t) {
           .get('/name.txt')
           .set('If-Match', '"foo", ' + res.headers.etag + ', "bar"')
           .expect(200)
+      })
+
+      await t.test('should ignore "If-Unmodified-Since" when "*"', async function (t) {
+        const app = http.createServer(async function (req, res) {
+          const { statusCode, headers, stream } = await send(req, req.url, { root: fixtures })
+          res.writeHead(statusCode, headers)
+          stream.pipe(res)
+        })
+
+        const res = await request(app)
+          .get('/name.txt')
+          .expect(200)
+
+        const lmod = new Date(res.headers['last-modified'])
+        const date = new Date(lmod - 60000).toUTCString()
+        await request(app)
+          .get('/name.txt')
+          .set('If-Match', '*')
+          .set('If-Unmodified-Since', date)
+          .expect(200)
+      })
+
+      await t.test('should ignore "If-Unmodified-Since" when ETag matched', async function (t) {
+        const app = http.createServer(async function (req, res) {
+          const { statusCode, headers, stream } = await send(req, req.url, { root: fixtures })
+          res.writeHead(statusCode, headers)
+          stream.pipe(res)
+        })
+
+        const res = await request(app)
+          .get('/name.txt')
+          .expect(200)
+
+        const lmod = new Date(res.headers['last-modified'])
+        const date = new Date(lmod - 60000).toUTCString()
+        await request(app)
+          .get('/name.txt')
+          .set('If-Match', res.headers.etag)
+          .set('If-Unmodified-Since', date)
+          .expect(200)
+      })
+
+      await t.test('should respond with 412 when ETag unmatched and "If-Unmodified-Since" unmodified', async function (t) {
+        const app = http.createServer(async function (req, res) {
+          const { statusCode, headers, stream } = await send(req, req.url, { root: fixtures })
+          res.writeHead(statusCode, headers)
+          stream.pipe(res)
+        })
+
+        const res = await request(app)
+          .get('/name.txt')
+          .expect(200)
+
+        const lmod = new Date(res.headers['last-modified'])
+        const date = new Date(lmod.getTime() + 60000).toUTCString()
+        await request(app)
+          .get('/name.txt')
+          .set('If-Match', '"foo"')
+          .set('If-Unmodified-Since', date)
+          .expect(412)
       })
     })
 
